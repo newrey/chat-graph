@@ -18,7 +18,15 @@ class ChatNodes:
         images = image_processor.extract_images_from_messages(messages)
 
         # 使用OpenAI进行意图识别
-        system_prompt = """你是一个意图分类器。请分析用户输入，判断其意图类型：
+        import os
+
+        # 配置参数
+        intent_model = os.getenv("INTENT_MODEL", os.getenv("CHAT_MODEL", "deepseek-v3.1"))
+        default_intent = os.getenv("DEFAULT_INTENT", "general_chat")
+        default_confidence = float(os.getenv("DEFAULT_CONFIDENCE", "0.5"))
+        code_match_threshold = float(os.getenv("CODE_MATCH_THRESHOLD", "0.3"))
+
+        system_prompt = os.getenv("INTENT_SYSTEM_PROMPT", """你是一个意图分类器。请分析用户输入，判断其意图类型：
 
         可能的意图：
         1. image_recognition - 用户提供了图片或要求分析图片
@@ -26,7 +34,7 @@ class ChatNodes:
         3. general_chat - 其他对话、帮助请求或一般性问题
 
         请返回JSON格式：{"intent": "意图类型", "confidence": 置信度(0-1), "reason": "判断理由"}
-        """
+        """)
 
         user_content = f"用户输入: {user_input}"
         if images:
@@ -38,11 +46,8 @@ class ChatNodes:
         ]
 
         try:
-            import os
-            chat_model = os.getenv("CHAT_MODEL", "deepseek-v3.1")
-
             # 直接获取响应字符串
-            response = await openai_client.chat_completion(intent_messages, chat_model, stream=False)
+            response = await openai_client.chat_completion(intent_messages, intent_model, stream=False)
 
             # 解析响应
             import json
@@ -60,8 +65,8 @@ class ChatNodes:
 
         except Exception as e:
             # 默认回退到通用对话
-            state["intent"] = "general_chat"
-            state["intent_confidence"] = 0.5
+            state["intent"] = default_intent
+            state["intent_confidence"] = default_confidence
 
         return state
     
@@ -95,37 +100,40 @@ class ChatNodes:
     async def code_generation(state: ChatState) -> ChatState:
         """代码生成节点"""
         query = state.get("code_query", "")
-        
+
         try:
+            import os
+            code_match_threshold = float(os.getenv("CODE_MATCH_THRESHOLD", "0.3"))
+
             # 第一步：使用MCP工具搜索相关代码
             mcp_results = await mcp_client.search_code(query)
             code_snippets = mcp_results.get("results", [])
-            
+
             state["mcp_results"] = code_snippets
-            
+
             # 计算匹配度
             match_score = mcp_client.calculate_match_score(query, code_snippets)
             state["code_match_score"] = match_score
-            
+
             # 根据匹配度决定是否使用MCP结果
             context = None
-            if match_score > 0.3:  # 匹配度阈值
+            if match_score > code_match_threshold:  # 使用配置的匹配度阈值
                 context = "\n".join([
                     f"相关代码片段 {i+1}:\n{snippet['code']}\n描述: {snippet['description']}"
                     for i, snippet in enumerate(code_snippets[:3])  # 最多使用前3个片段
                 ])
-            
+
             # 生成代码
             generated_code = await openai_client.generate_code(query, context)
-            
+
             state["generated_code"] = generated_code
             state["response"] = generated_code
             state["response_type"] = "code"
-            
+
         except Exception as e:
             state["response"] = f"代码生成失败: {str(e)}"
             state["response_type"] = "text"
-        
+
         return state
     
     @staticmethod
