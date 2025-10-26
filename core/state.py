@@ -1,11 +1,27 @@
-from typing import TypedDict, List, Optional, Dict, Any
-from pydantic import BaseModel
+from typing import TypedDict, List, Optional, Dict, Any, Union
+from pydantic import BaseModel, Field
+
+class TextContent(BaseModel):
+    """文本内容"""
+    type: str = "text"
+    text: str
+
+class ImageURL(BaseModel):
+    """图片URL"""
+    url: str
+
+class ImageContent(BaseModel):
+    """图片内容"""
+    type: str = "image_url"
+    image_url: ImageURL
+
+ContentItem = Union[TextContent, ImageContent]
 
 class Message(BaseModel):
-    """消息模型"""
+    """消息模型 - 支持OpenAI多模态格式"""
     role: str  # user, assistant, system
-    content: str
-    images: Optional[List[str]] = None  # base64编码的图片
+    content: Union[str, List[ContentItem]] = Field(..., description="消息内容，可以是字符串或包含文本/图像的内容数组")
+    images: Optional[List[str]] = None  # 向后兼容的base64编码图片
 
 class ChatState(TypedDict):
     """聊天状态定义"""

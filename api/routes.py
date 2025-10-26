@@ -75,13 +75,33 @@ async def chat_completion(request: ChatRequest):
 
                 last_user_message = user_messages[-1]
 
+                # 处理多模态内容：提取文本和图片
+                user_input = ""
+                image_data = last_user_message.images or []
+
+                if isinstance(last_user_message.content, str):
+                    # 如果是字符串内容，直接使用
+                    user_input = last_user_message.content
+                elif isinstance(last_user_message.content, list):
+                    # 如果是内容数组，提取文本和图片
+                    for item in last_user_message.content:
+                        if isinstance(item, dict) and item.get('type') == 'text':
+                            user_input += item.get('text', '')
+                        elif isinstance(item, dict) and item.get('type') == 'image_url':
+                            # 从data URL中提取base64数据
+                            image_url = item.get('image_url', {}).get('url', '')
+                            if image_url.startswith('data:image/'):
+                                # 提取base64部分
+                                base64_data = image_url.split(',', 1)[-1]
+                                image_data.append(base64_data)
+
                 # 构建初始状态
                 initial_state: ChatState = {
-                    "user_input": last_user_message.content,
+                    "user_input": user_input,
                     "messages": [msg.model_dump() for msg in request.messages],
                     "intent": "",
                     "intent_confidence": 0.0,
-                    "image_data": last_user_message.images,
+                    "image_data": image_data if image_data else None,
                     "image_analysis": None,
                     "code_query": None,
                     "mcp_results": None,
@@ -163,13 +183,33 @@ async def chat_completion(request: ChatRequest):
 
             last_user_message = user_messages[-1]
 
+            # 处理多模态内容：提取文本和图片
+            user_input = ""
+            image_data = last_user_message.images or []
+
+            if isinstance(last_user_message.content, str):
+                # 如果是字符串内容，直接使用
+                user_input = last_user_message.content
+            elif isinstance(last_user_message.content, list):
+                # 如果是内容数组，提取文本和图片
+                for item in last_user_message.content:
+                    if isinstance(item, dict) and item.get('type') == 'text':
+                        user_input += item.get('text', '')
+                    elif isinstance(item, dict) and item.get('type') == 'image_url':
+                        # 从data URL中提取base64数据
+                        image_url = item.get('image_url', {}).get('url', '')
+                        if image_url.startswith('data:image/'):
+                            # 提取base64部分
+                            base64_data = image_url.split(',', 1)[-1]
+                            image_data.append(base64_data)
+
             # 构建初始状态
             initial_state: ChatState = {
-                "user_input": last_user_message.content,
+                "user_input": user_input,
                 "messages": [msg.model_dump() for msg in request.messages],
                 "intent": "",
                 "intent_confidence": 0.0,
-                "image_data": last_user_message.images,
+                "image_data": image_data if image_data else None,
                 "image_analysis": None,
                 "code_query": None,
                 "mcp_results": None,

@@ -67,11 +67,26 @@ class ImageProcessor:
     
     @staticmethod
     def extract_images_from_messages(messages: List[dict]) -> List[str]:
-        """从消息中提取图片数据"""
+        """从消息中提取图片数据，支持旧格式(images字段)和新多模态格式(content数组)"""
         images = []
         for message in messages:
-            if message.get("role") == "user" and message.get("images"):
-                images.extend(message["images"])
+            if message.get("role") == "user":
+                # 处理旧格式：images字段
+                if message.get("images"):
+                    images.extend(message["images"])
+
+                # 处理新格式：content数组中的image_url
+                content = message.get("content")
+                if isinstance(content, list):
+                    for item in content:
+                        if isinstance(item, dict) and item.get('type') == 'image_url':
+                            image_url = item.get('image_url', {})
+                            if isinstance(image_url, dict):
+                                url = image_url.get('url', '')
+                                if url.startswith('data:image/'):
+                                    # 提取base64数据
+                                    base64_data = url.split(',', 1)[-1]
+                                    images.append(base64_data)
         return images
 
 # 全局图片处理器实例
