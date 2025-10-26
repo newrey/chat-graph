@@ -72,17 +72,19 @@ async def start_chat_assistant():
         # 启动主应用
         import uvicorn
         from config.settings import settings
-        
+
         print(f"📡 服务地址: http://{settings.app_host}:{settings.app_port}")
         print("🔄 按 Ctrl+C 停止服务")
-        
-        uvicorn.run(
+
+        config = uvicorn.Config(
             "api.routes:app",
             host=settings.app_host,
             port=settings.app_port,
             reload=settings.debug,
             log_level="info"
         )
+        server = uvicorn.Server(config)
+        await server.serve()
     except KeyboardInterrupt:
         print("\n👋 服务已停止")
     except Exception as e:
@@ -93,27 +95,30 @@ async def main():
     print("=" * 50)
     print("🤖 LangGraph 聊天助手启动器")
     print("=" * 50)
-    
+
     # 检查依赖
     if not check_dependencies():
         sys.exit(1)
-    
+
     # 检查环境变量
     if not check_env_file():
         sys.exit(1)
-    
+
     # 询问是否启动 MCP 服务器
-    use_mcp = input("是否启动 MCP 服务器进行代码搜索? (y/N): ").lower().strip()
     mcp_process = None
-    
-    if use_mcp in ['y', 'yes']:
-        mcp_process = await start_mcp_server()
-        if not mcp_process:
-            print("⚠️  将继续启动聊天助手，但代码搜索功能可能不可用")
-    
+    try:
+        use_mcp = input("是否启动 MCP 服务器进行代码搜索? (y/N): ").lower().strip()
+        if use_mcp in ['y', 'yes']:
+            mcp_process = await start_mcp_server()
+            if not mcp_process:
+                print("⚠️  将继续启动聊天助手，但代码搜索功能可能不可用")
+    except EOFError:
+        # 在非交互式环境中，默认不启动 MCP 服务器
+        print("使用默认设置: 不启动 MCP 服务器")
+
     # 启动聊天助手
     await start_chat_assistant()
-    
+
     # 清理 MCP 服务器进程
     if mcp_process:
         print("🛑 停止 MCP 服务器...")
@@ -121,4 +126,18 @@ async def main():
         mcp_process.wait()
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except RuntimeError as e:
+        if "asyncio.run() cannot be called from a running event loop" in str(e):
+            # 如果已经有一个事件循环在运行，直接运行主函数
+            import asyncio as original_asyncio
+            loop = original_asyncio.get_event_loop()
+            if loop.is_running():
+                # 在现有事件循环中运行
+                loop.create_task(main())
+            else:
+                # 在新事件循环中运行
+                loop.run_until_complete(main())
+        else:
+            raise

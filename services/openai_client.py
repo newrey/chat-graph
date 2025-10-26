@@ -13,11 +13,11 @@ class OpenAIClient:
         )
     
     async def chat_completion(
-        self, 
-        messages: List[dict], 
+        self,
+        messages: List[dict],
         model: str,
         stream: bool = False
-    ) -> AsyncGenerator[str, None]:
+    ):
         """聊天补全，支持流式输出"""
         try:
             response = await self.client.chat.completions.create(
@@ -27,16 +27,23 @@ class OpenAIClient:
                 temperature=0.7,
                 max_tokens=2000
             )
-            
+
             if stream:
-                async for chunk in response:
-                    if chunk.choices[0].delta.content:
-                        yield chunk.choices[0].delta.content
+                async def stream_generator():
+                    async for chunk in response:
+                        if chunk.choices[0].delta.content:
+                            yield chunk.choices[0].delta.content
+                return stream_generator()
             else:
-                yield response.choices[0].message.content
-                
+                return response.choices[0].message.content
+
         except Exception as e:
-            yield f"OpenAI API错误: {str(e)}"
+            if stream:
+                async def error_generator():
+                    yield f"OpenAI API错误: {str(e)}"
+                return error_generator()
+            else:
+                return f"OpenAI API错误: {str(e)}"
     
     async def analyze_image(
         self, 
@@ -104,12 +111,12 @@ class OpenAIClient:
             return f"代码生成错误: {str(e)}"
     
     async def general_chat(
-        self, 
+        self,
         messages: List[dict],
         stream: bool = False
-    ) -> AsyncGenerator[str, None]:
+    ):
         """通用对话"""
-        return self.chat_completion(messages, settings.chat_model, stream)
+        return await self.chat_completion(messages, settings.chat_model, stream)
 
 # 全局客户端实例
 openai_client = OpenAIClient()

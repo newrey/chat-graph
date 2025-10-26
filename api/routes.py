@@ -27,76 +27,146 @@ class ChatResponse(BaseModel):
     intent_confidence: float
     metadata: Optional[Dict[str, Any]] = None
 
-@app.post("/v1/chat/completions", response_model=ChatResponse)
-async def chat_completion(request: ChatRequest):
-    """OpenAI兼容的聊天接口"""
-    try:
-        # 获取最后一条用户消息
-        user_messages = [msg for msg in request.messages if msg.role == "user"]
-        if not user_messages:
-            raise HTTPException(status_code=400, detail="需要用户消息")
-        
-        last_user_message = user_messages[-1]
-        
-        # 构建初始状态
-        initial_state: ChatState = {
-            "user_input": last_user_message.content,
-            "messages": [msg.dict() for msg in request.messages],
-            "intent": "",
-            "intent_confidence": 0.0,
-            "image_data": last_user_message.images,
-            "image_analysis": None,
-            "code_query": None,
-            "mcp_results": None,
-            "code_match_score": None,
-            "generated_code": None,
-            "response": "",
-            "response_type": "text",
-            "stream_tokens": []
-        }
-        
-        # 执行聊天图
-        final_state = await chat_graph.ainvoke(initial_state)
-        
-        # 构建响应
-        metadata = {}
-        if final_state["response_type"] == "image_analysis":
-            metadata["image_analysis"] = final_state["image_analysis"]
-        elif final_state["response_type"] == "code":
-            metadata.update({
-                "generated_code": final_state["generated_code"],
-                "mcp_match_score": final_state["code_match_score"],
-                "mcp_results_count": len(final_state["mcp_results"] or [])
-            })
-        
-        return ChatResponse(
-            response=final_state["response"],
-            response_type=final_state["response_type"],
-            intent=final_state["intent"],
-            intent_confidence=final_state["intent_confidence"],
-            metadata=metadata
-        )
-        
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"处理请求时出错: {str(e)}")
+class OpenAIChoice(BaseModel):
+    """OpenAI选择项模型"""
+    index: int
+    message: Optional[Dict[str, str]] = None
+    delta: Optional[Dict[str, str]] = None
+    finish_reason: Optional[str] = None
 
-@app.post("/v1/chat/completions/stream")
-async def chat_completion_stream(request: ChatRequest):
-    """流式聊天接口"""
-    async def generate():
+class OpenAIUsage(BaseModel):
+    """OpenAI使用情况模型"""
+    prompt_tokens: int
+    completion_tokens: int
+    total_tokens: int
+
+class OpenAIResponse(BaseModel):
+    """OpenAI兼容响应模型"""
+    id: str
+    object: str
+    created: int
+    choices: List[OpenAIChoice]
+    usage: Optional[OpenAIUsage] = None
+
+@app.post("/v1/chat/completions")
+async def chat_completion(request: ChatRequest):
+    """OpenAI兼容的聊天接口，支持流式输出"""
+
+    if request.stream:
+        # 流式响应处理
+        async def generate_stream_response():
+            """生成流式响应"""
+            import time
+            import uuid
+
+            try:
+                # 获取最后一条用户消息
+                user_messages = [msg for msg in request.messages if msg.role == "user"]
+                if not user_messages:
+                    error_data = {
+                        "error": {
+                            "message": "需要用户消息",
+                            "type": "invalid_request_error"
+                        }
+                    }
+                    yield f"data: {json.dumps(error_data)}\n\n"
+                    yield "data: [DONE]\n\n"
+                    return
+
+                last_user_message = user_messages[-1]
+
+                # 构建初始状态
+                initial_state: ChatState = {
+                    "user_input": last_user_message.content,
+                    "messages": [msg.model_dump() for msg in request.messages],
+                    "intent": "",
+                    "intent_confidence": 0.0,
+                    "image_data": last_user_message.images,
+                    "image_analysis": None,
+                    "code_query": None,
+                    "mcp_results": None,
+                    "code_match_score": None,
+                    "generated_code": None,
+                    "response": "",
+                    "response_type": "text",
+                    "stream_tokens": []
+                }
+
+                # 执行聊天图
+                final_state = await chat_graph.ainvoke(initial_state)
+
+                # 生成响应 ID 和时间戳
+                response_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
+                created_time = int(time.time())
+
+                # 发送流式响应
+                response_text = final_state["response"]
+
+                # 将响应拆分为字符块进行流式输出
+                for i, char in enumerate(response_text):
+                    chunk_data = {
+                        "id": response_id,
+                        "object": "chat.completion.chunk",
+                        "created": created_time,
+                        "choices": [
+                            {
+                                "index": 0,
+                                "delta": {"content": char},
+                                "finish_reason": None
+                            }
+                        ]
+                    }
+                    yield f"data: {json.dumps(chunk_data, ensure_ascii=False)}\n\n"
+                    await asyncio.sleep(0.01)
+
+                # 发送结束消息
+                done_data = {
+                    "id": response_id,
+                    "object": "chat.completion.chunk",
+                    "created": created_time,
+                    "choices": [
+                        {
+                            "index": 0,
+                            "delta": {},
+                            "finish_reason": "stop"
+                        }
+                    ]
+                }
+                yield f"data: {json.dumps(done_data, ensure_ascii=False)}\n\n"
+                yield "data: [DONE]\n\n"
+
+            except Exception as e:
+                error_data = {
+                    "error": {
+                        "message": str(e),
+                        "type": "internal_server_error"
+                    }
+                }
+                yield f"data: {json.dumps(error_data)}\n\n"
+                yield "data: [DONE]\n\n"
+
+        return StreamingResponse(
+            generate_stream_response(),
+            media_type="text/plain",
+            headers={
+                "Cache-Control": "no-cache",
+                "Connection": "keep-alive",
+            }
+        )
+    else:
+        # 非流式响应处理
         try:
             # 获取最后一条用户消息
             user_messages = [msg for msg in request.messages if msg.role == "user"]
             if not user_messages:
-                yield f"data: {json.dumps({'error': '需要用户消息'})}\n\n"
-                return
-            
+                raise HTTPException(status_code=400, detail="需要用户消息")
+
             last_user_message = user_messages[-1]
-            
+
             # 构建初始状态
             initial_state: ChatState = {
                 "user_input": last_user_message.content,
-                "messages": [msg.dict() for msg in request.messages],
+                "messages": [msg.model_dump() for msg in request.messages],
                 "intent": "",
                 "intent_confidence": 0.0,
                 "image_data": last_user_message.images,
@@ -109,29 +179,47 @@ async def chat_completion_stream(request: ChatRequest):
                 "response_type": "text",
                 "stream_tokens": []
             }
-            
+
             # 执行聊天图
             final_state = await chat_graph.ainvoke(initial_state)
-            
-            # 流式返回结果
-            for token in final_state["stream_tokens"]:
-                yield f"data: {json.dumps({'token': token})}\n\n"
-                await asyncio.sleep(0.01)  # 模拟流式输出
-            
-            # 发送结束信号
-            yield f"data: {json.dumps({'done': True})}\n\n"
-            
+
+            import time
+            import uuid
+
+            # 生成响应 ID 和时间戳
+            response_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
+            created_time = int(time.time())
+
+            # 计算令牌使用情况（简化版本）
+            prompt_tokens = sum(len(msg.content or '') for msg in request.messages) // 4
+            completion_tokens = len(final_state["response"]) // 4
+
+            # 构建 OpenAI 兼容的响应
+            response_data = {
+                "id": response_id,
+                "object": "chat.completion",
+                "created": created_time,
+                "choices": [
+                    {
+                        "index": 0,
+                        "message": {
+                            "role": "assistant",
+                            "content": final_state["response"]
+                        },
+                        "finish_reason": "stop"
+                    }
+                ],
+                "usage": {
+                    "prompt_tokens": prompt_tokens,
+                    "completion_tokens": completion_tokens,
+                    "total_tokens": prompt_tokens + completion_tokens
+                }
+            }
+
+            return response_data
+
         except Exception as e:
-            yield f"data: {json.dumps({'error': str(e)})}\n\n"
-    
-    return StreamingResponse(
-        generate(),
-        media_type="text/plain",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-        }
-    )
+            raise HTTPException(status_code=500, detail=f"处理请求时出错: {str(e)}")
 
 @app.get("/health")
 async def health_check():
@@ -146,7 +234,7 @@ async def root():
         "version": "1.0.0",
         "endpoints": {
             "chat": "/v1/chat/completions",
-            "stream_chat": "/v1/chat/completions/stream", 
             "health": "/health"
-        }
+        },
+        "note": "使用 /v1/chat/completions 接口，通过 stream 字段控制是否流式输出"
     }

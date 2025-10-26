@@ -1,0 +1,36 @@
+[project]
+name = "langgraph-chat-assistant"
+version = "1.0.0"
+description = "基于 LangGraph 构建的智能聊天助手，支持图片识别、代码生成和通用对话功能"
+authors = [
+    {name = "Chat Assistant Team"}
+]
+dependencies = [
+    "langgraph>=0.0.52",
+    "langchain-core>=0.2.0",
+    "langchain-openai>=0.1.0",
+    "openai>=1.12.0",
+    "fastapi>=0.104.1",
+    "uvicorn>=0.24.0",
+    "pydantic>=2.5.0",
+    "python-multipart>=0.0.6",
+    "httpx>=0.25.2",
+    "aiofiles>=23.2.1",
+    "pillow>=10.1.0",
+    "pydantic-settings>=2.1.0",
+    "mcp",
+]
+
+[project.optional-dependencies]
+dev = [
+    "python-dotenv>=1.0.0",
+    "pytest>=7.4.3",
+    "pytest-asyncio>=0.21.1",
+]
+
+[tool.uv.sources]
+# 配置uv的包源，如果需要的话
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

@@ -14,14 +14,15 @@ This is a LangGraph-based intelligent chat assistant that supports image recogni
 - **Graph Orchestration** (`core/graph.py`): LangGraph state machine that routes requests through intent classification → specialized processing → response generation
 - **Processing Nodes** (`core/nodes.py`): Individual nodes for intent classification, image processing, code generation, and general chat
 - **Service Layer** (`services/`): Client wrappers for OpenAI API, MCP server, and image processing
-- **API Layer** (`api/routes.py`): FastAPI endpoints providing OpenAI-compatible chat completions API
+- **API Layer** (`api/routes.py`): FastAPI endpoints providing **fully OpenAI-compatible** chat completions API with unified endpoint
 
 ### Key Design Patterns
 
 - **State Machine Architecture**: Uses LangGraph to manage conversation flow with typed state transitions
 - **Intent-Based Routing**: Automatically classifies user input into one of three categories: image recognition, code generation, or general chat
 - **MCP Integration**: Supports code search and file reading through Model Context Protocol (MCP) tools
-- **Streaming Support**: Provides both standard and streaming response modes
+- **OpenAI API Compatibility**: Unified `/v1/chat/completions` endpoint with `stream` parameter for both streaming and non-streaming responses
+- **Standards Compliance**: Returns responses in OpenAI-compatible format for seamless integration with existing clients
 
 ## Development Commands
 
@@ -51,12 +52,37 @@ python -m pytest test_basic.py -v
 ### Environment Setup
 
 ```bash
-# Install dependencies
+# 使用uv安装依赖（推荐）
+uv sync
+
+# 或者使用传统pip方式
 pip install -r requirements.txt
 
-# Copy environment template and configure API key
+# 复制环境模板并配置API密钥
 cp .env.example .env
-# Edit .env file to set OPENAI_API_KEY and other settings
+# 编辑.env文件设置OPENAI_API_KEY和其他配置
+```
+
+### 使用uv进行依赖管理
+
+```bash
+# 安装所有依赖（包括开发依赖）
+uv sync --all-extras
+
+# 仅安装生产依赖
+uv sync
+
+# 添加新依赖
+uv add package_name
+
+# 添加开发依赖
+uv add --dev package_name
+
+# 更新依赖
+uv sync --upgrade
+
+# 生成requirements.txt（向后兼容）
+uv pip compile -o requirements.txt
 ```
 
 ## Configuration
@@ -70,10 +96,72 @@ Key environment variables in `.env`:
 
 ## API Endpoints
 
-- `POST /v1/chat/completions` - Standard chat completion
-- `POST /v1/chat/completions/stream` - Streaming chat completion
+- `POST /v1/chat/completions` - **Unified chat completion endpoint** (supports both streaming and non-streaming)
+  - Set `"stream": true` in request body for streaming responses
+  - Set `"stream": false` (default) for standard JSON responses
+  - **OpenAI API compatible** - works with any OpenAI-compatible client
 - `GET /health` - Health check
 - `GET /` - API information
+
+### API Usage Examples
+
+**Standard (non-streaming) request:**
+```bash
+curl -X POST "http://localhost:8000/v1/chat/completions" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      {"role": "user", "content": "Hello!"}
+    ],
+    "stream": false
+  }'
+```
+
+**Streaming request:**
+```bash
+curl -X POST "http://localhost:8000/v1/chat/completions" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "messages": [
+      {"role": "user", "content": "Hello!"}
+    ],
+    "stream": true
+  }'
+```
+
+**Request Format:**
+```json
+{
+  "messages": [
+    {"role": "user", "content": "Your message here"}
+  ],
+  "stream": true
+}
+```
+
+**Response Format (non-streaming):**
+```json
+{
+  "id": "chatcmpl-123",
+  "object": "chat.completion",
+  "created": 1677652288,
+  "choices": [
+    {
+      "index": 0,
+      "message": {
+        "role": "assistant",
+        "content": "Response content"
+      },
+      "finish_reason": "stop"
+    }
+  ],
+  "usage": {
+    "prompt_tokens": 9,
+    "completion_tokens": 12,
+    "total_tokens": 21
+  }
+}
+```
 
 ## Adding New Intent Types
 

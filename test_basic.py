@@ -119,13 +119,19 @@ def test_api_structure():
         
         # 检查关键端点
         endpoints = [route.path for route in routes if hasattr(route, 'path')]
-        expected_endpoints = ['/v1/chat/completions', '/v1/chat/completions/stream', '/health', '/']
-        
+        expected_endpoints = ['/v1/chat/completions', '/health', '/']
+
         for endpoint in expected_endpoints:
             if endpoint in endpoints:
                 print(f"  ✓ 端点 {endpoint} 存在")
             else:
                 print(f"  ✗ 端点 {endpoint} 缺失")
+
+        # 检查旧的不再使用的流式端点
+        if '/v1/chat/completions/stream' in endpoints:
+            print(f"  ⚠ 端点 /v1/chat/completions/stream 仍然存在（已弃用）")
+        else:
+            print(f"  ✓ 端点 /v1/chat/completions/stream 已移除（统一到 /v1/chat/completions）")
         
         return True
     except Exception as e:

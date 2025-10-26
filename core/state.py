@@ -32,4 +32,4 @@ class ChatState(TypedDict):
     response_type: str  # "text", "code", "image_analysis"
     
     # 流式响应相关
-    stream_tokens: List[str]
+    stream_tokens: Optional[List[str]] = None

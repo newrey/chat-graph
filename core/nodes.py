@@ -13,54 +13,56 @@ class ChatNodes:
         """意图分类节点"""
         user_input = state["user_input"]
         messages = state["messages"]
-        
+
         # 提取图片数据
         images = image_processor.extract_images_from_messages(messages)
-        
+
         # 使用OpenAI进行意图识别
         system_prompt = """你是一个意图分类器。请分析用户输入，判断其意图类型：
-        
+
         可能的意图：
         1. image_recognition - 用户提供了图片或要求分析图片
         2. code_generation - 用户要求生成代码、修改代码或解决编程问题
         3. general_chat - 其他对话、帮助请求或一般性问题
-        
+
         请返回JSON格式：{"intent": "意图类型", "confidence": 置信度(0-1), "reason": "判断理由"}
         """
-        
+
         user_content = f"用户输入: {user_input}"
         if images:
             user_content += f"\n包含图片: 是 ({len(images)}张)"
-        
+
         intent_messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content}
         ]
-        
+
         try:
-            response = ""
-            async for chunk in openai_client.chat_completion(intent_messages, "gpt-3.5-turbo"):
-                response += chunk
-            
+            import os
+            chat_model = os.getenv("CHAT_MODEL", "deepseek-v3.1")
+
+            # 直接获取响应字符串
+            response = await openai_client.chat_completion(intent_messages, chat_model, stream=False)
+
             # 解析响应
             import json
             intent_data = json.loads(response)
-            
+
             state["intent"] = intent_data["intent"]
             state["intent_confidence"] = intent_data["confidence"]
-            
+
             # 设置相关数据
             if images:
                 state["image_data"] = images
-            
+
             if intent_data["intent"] == "code_generation":
                 state["code_query"] = user_input
-            
+
         except Exception as e:
             # 默认回退到通用对话
             state["intent"] = "general_chat"
             state["intent_confidence"] = 0.5
-        
+
         return state
     
     @staticmethod
@@ -132,19 +134,27 @@ class ChatNodes:
         try:
             # 使用通用模型进行对话
             messages = state["messages"]
-            response = ""
-            
-            async for chunk in openai_client.general_chat(messages, stream=True):
-                response += chunk
-                state["stream_tokens"].append(chunk)
-            
+
+            # 生成非流式响应（与意图分类节点保持一致）
+            import os
+            chat_model = os.getenv("CHAT_MODEL", "deepseek-v3.1")
+
+            # 初始化流式令牌列表
+            if "stream_tokens" not in state:
+                state["stream_tokens"] = []
+
+            # 获取非流式响应
+            response = await openai_client.chat_completion(messages, chat_model, stream=False)
+
+            # 将完整响应作为单个令牌存储
+            state["stream_tokens"].append(response)
             state["response"] = response
             state["response_type"] = "text"
-            
+
         except Exception as e:
             state["response"] = f"对话处理失败: {str(e)}"
             state["response_type"] = "text"
-        
+
         return state
     
     @staticmethod
