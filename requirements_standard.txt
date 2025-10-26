@@ -1,0 +1,21 @@
+# 标准依赖 - 包含图片处理功能
+# 适用于需要多模态功能的场景
+
+# 核心AI编排框架
+langgraph>=0.0.52
+
+# OpenAI API客户端
+openai>=1.12.0
+
+# Web框架和服务器
+fastapi>=0.104.1
+uvicorn>=0.24.0
+
+# 数据验证
+pydantic>=2.5.0
+
+# 文件上传支持
+python-multipart>=0.0.6
+
+# 图片处理
+pillow>=10.1.0

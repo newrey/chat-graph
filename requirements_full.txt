@@ -1,0 +1,37 @@
+# 完整依赖 - 包含所有功能（MCP代码搜索等）
+# 适用于需要完整功能的场景
+
+# 核心AI编排框架
+langgraph>=0.0.52
+
+# OpenAI API客户端
+openai>=1.12.0
+
+# Web框架和服务器
+fastapi>=0.104.1
+uvicorn>=0.24.0
+
+# 数据验证
+pydantic>=2.5.0
+
+# 文件上传支持
+python-multipart>=0.0.6
+
+# 图片处理
+pillow>=10.1.0
+
+# MCP相关（代码搜索功能）
+langchain-core>=0.2.0
+langchain-openai>=0.1.0
+httpx>=0.25.2
+
+# 异步文件操作
+aiofiles>=23.2.1
+
+# 开发工具（可选）
+python-dotenv>=1.0.0
+pytest>=7.4.3
+pytest-asyncio>=0.21.1
+
+# 日志记录
+loguru>=0.7.2

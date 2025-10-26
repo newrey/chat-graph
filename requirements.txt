@@ -1,18 +1,15 @@
-# Core dependencies
+# 默认依赖集合 - 最小化版本
+# 如果需要完整功能，请使用 requirements_full.txt
+
+# 核心AI编排框架
 langgraph>=0.0.52
-langchain-core>=0.2.0
-langchain-openai>=0.1.0
+
+# OpenAI API客户端
 openai>=1.12.0
+
+# Web框架和服务器
 fastapi>=0.104.1
 uvicorn>=0.24.0
-pydantic>=2.5.0
-python-multipart>=0.0.6
-httpx>=0.25.2
-aiofiles>=23.2.1
-pillow>=10.1.0
-pydantic-settings>=2.1.0
 
-# Development dependencies
-python-dotenv>=1.0.0
-pytest>=7.4.3
-pytest-asyncio>=0.21.1
+# 数据验证
+pydantic>=2.5.0

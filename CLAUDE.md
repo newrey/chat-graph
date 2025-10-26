@@ -43,10 +43,16 @@ python mcp_server.py
 
 ```bash
 # Run basic functionality tests
-python test_basic.py
+python test/test_basic.py
+
+# Run logging tests
+python test/test_logging.py
+
+# Run model compatibility tests
+python test/test_model_compatibility.py
 
 # Run tests with verbose output
-python -m pytest test_basic.py -v
+python -m pytest test/test_basic.py -v
 ```
 
 ### Environment Setup

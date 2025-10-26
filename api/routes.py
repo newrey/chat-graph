@@ -4,10 +4,16 @@ from pydantic import BaseModel
 from typing import List, Optional, Dict, Any
 import json
 import asyncio
+import time
 
 from core.state import ChatState, Message
-from core.nodes import create_chat_graph
+from core.graph import create_chat_graph
+from core.graph_tracker import GraphTracker
 from services.image_processor import image_processor
+from utils.logger import get_logger, generate_request_id
+
+# 获取日志器
+request_logger = get_logger()
 
 app = FastAPI(title="LangGraph Chat Assistant", version="1.0.0")
 
@@ -53,6 +59,16 @@ class OpenAIResponse(BaseModel):
 async def chat_completion(request: ChatRequest):
     """OpenAI兼容的聊天接口，支持流式输出"""
 
+    # 生成请求ID
+    request_id = generate_request_id()
+
+    # 记录请求开始
+    request_logger.info(request_id, "收到聊天请求", {
+        "stream": request.stream,
+        "message_count": len(request.messages),
+        "has_images": any(msg.images for msg in request.messages)
+    })
+
     if request.stream:
         # 流式响应处理
         async def generate_stream_response():
@@ -70,6 +86,9 @@ async def chat_completion(request: ChatRequest):
                             "type": "invalid_request_error"
                         }
                     }
+                    request_logger.error(request_id, "流式请求缺少用户消息", {
+                        "error": "no_user_messages"
+                    })
                     yield f"data: {json.dumps(error_data)}\n\n"
                     yield "data: [DONE]\n\n"
                     return
@@ -110,15 +129,34 @@ async def chat_completion(request: ChatRequest):
                     "generated_code": None,
                     "response": "",
                     "response_type": "text",
-                    "stream_tokens": []
+                    "stream_tokens": [],
+                    "request_id": request_id  # 添加请求ID到状态中
                 }
 
+                # 记录请求详情
+                request_logger.debug(request_id, "流式请求详情", {
+                    "user_input": user_input[:100],
+                    "image_count": len(image_data),
+                    "stream_mode": True
+                })
+
                 # 执行聊天图
+                start_time = time.time()
                 final_state = await chat_graph.ainvoke(initial_state)
+                execution_time = time.time() - start_time
 
                 # 生成响应 ID 和时间戳
                 response_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
                 created_time = int(time.time())
+
+                # 记录Graph执行结果
+                request_logger.info(request_id, "Graph执行完成，开始流式响应", {
+                    "execution_time": execution_time,
+                    "response_length": len(final_state["response"]),
+                    "intent": final_state.get("intent", "unknown"),
+                    "intent_confidence": final_state.get("intent_confidence", 0.0),
+                    "response_type": final_state.get("response_type", "unknown")
+                })
 
                 # 发送流式响应
                 response_text = final_state["response"]
@@ -160,19 +198,32 @@ async def chat_completion(request: ChatRequest):
                         "timestamp": created_time,
                         "has_image_data": bool(final_state.get("image_data")),
                         "has_mcp_results": bool(final_state.get("mcp_results")),
-                        "code_match_score": final_state.get("code_match_score")
+                        "code_match_score": final_state.get("code_match_score"),
+                        "request_id": request_id
                     }
                 }
                 yield f"data: {json.dumps(done_data, ensure_ascii=False)}\n\n"
                 yield "data: [DONE]\n\n"
 
+                # 记录流式响应完成
+                request_logger.info(request_id, "流式响应完成", {
+                    "response_id": response_id,
+                    "total_chars": len(response_text),
+                    "stream_chunks": len(response_text)
+                })
+
             except Exception as e:
+                import traceback
                 error_data = {
                     "error": {
                         "message": str(e),
                         "type": "internal_server_error"
                     }
                 }
+                request_logger.exception(request_id, "流式请求处理异常", e, {
+                    "error_type": "stream_exception",
+                    "stack_trace": traceback.format_exc()
+                })
                 yield f"data: {json.dumps(error_data)}\n\n"
                 yield "data: [DONE]\n\n"
 
@@ -190,6 +241,9 @@ async def chat_completion(request: ChatRequest):
             # 获取最后一条用户消息
             user_messages = [msg for msg in request.messages if msg.role == "user"]
             if not user_messages:
+                request_logger.error(request_id, "非流式请求缺少用户消息", {
+                    "error": "no_user_messages"
+                })
                 raise HTTPException(status_code=400, detail="需要用户消息")
 
             last_user_message = user_messages[-1]
@@ -228,16 +282,33 @@ async def chat_completion(request: ChatRequest):
                 "generated_code": None,
                 "response": "",
                 "response_type": "text",
-                "stream_tokens": []
+                "stream_tokens": [],
+                "request_id": request_id  # 添加请求ID到状态中
             }
 
-            # 执行聊天图
-            final_state = await chat_graph.ainvoke(initial_state)
+            # 记录请求详情
+            request_logger.debug(request_id, "非流式请求详情", {
+                "user_input": user_input[:100],
+                "image_count": len(image_data),
+                "stream_mode": False
+            })
 
-            import time
-            import uuid
+            # 执行聊天图
+            start_time = time.time()
+            final_state = await chat_graph.ainvoke(initial_state)
+            execution_time = time.time() - start_time
+
+            # 记录Graph执行结果
+            request_logger.info(request_id, "Graph执行完成", {
+                "execution_time": execution_time,
+                "response_length": len(final_state["response"]),
+                "intent": final_state.get("intent", "unknown"),
+                "intent_confidence": final_state.get("intent_confidence", 0.0),
+                "response_type": final_state.get("response_type", "unknown")
+            })
 
             # 生成响应 ID 和时间戳
+            import uuid
             response_id = f"chatcmpl-{uuid.uuid4().hex[:24]}"
             created_time = int(time.time())
 
@@ -273,13 +344,26 @@ async def chat_completion(request: ChatRequest):
                     "timestamp": created_time,
                     "has_image_data": bool(final_state.get("image_data")),
                     "has_mcp_results": bool(final_state.get("mcp_results")),
-                    "code_match_score": final_state.get("code_match_score")
+                    "code_match_score": final_state.get("code_match_score"),
+                    "request_id": request_id
                 }
             }
+
+            request_logger.info(request_id, "非流式响应完成", {
+                "response_id": response_id,
+                "total_tokens": prompt_tokens + completion_tokens,
+                "prompt_tokens": prompt_tokens,
+                "completion_tokens": completion_tokens
+            })
 
             return response_data
 
         except Exception as e:
+            import traceback
+            request_logger.exception(request_id, "非流式请求处理异常", e, {
+                "error_type": "non_stream_exception",
+                "stack_trace": traceback.format_exc()
+            })
             raise HTTPException(status_code=500, detail=f"处理请求时出错: {str(e)}")
 
 @app.get("/health")

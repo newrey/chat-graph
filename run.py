@@ -9,6 +9,14 @@ import subprocess
 import asyncio
 from pathlib import Path
 
+# 在导入配置之前加载 .env 文件
+try:
+    from dotenv import load_dotenv
+    load_dotenv()
+    print("✓ 已加载 .env 文件")
+except ImportError:
+    print("⚠️  未安装 python-dotenv，将使用系统环境变量")
+
 def check_dependencies():
     """检查依赖是否已安装"""
     try:
@@ -71,16 +79,16 @@ async def start_chat_assistant():
     try:
         # 启动主应用
         import uvicorn
-        from config.settings import settings
+        from config.settings import APP_HOST, APP_PORT, DEBUG
 
-        print(f"📡 服务地址: http://{settings.app_host}:{settings.app_port}")
+        print(f"📡 服务地址: http://{APP_HOST}:{APP_PORT}")
         print("🔄 按 Ctrl+C 停止服务")
 
         config = uvicorn.Config(
             "api.routes:app",
-            host=settings.app_host,
-            port=settings.app_port,
-            reload=settings.debug,
+            host=APP_HOST,
+            port=APP_PORT,
+            reload=DEBUG,
             log_level="info"
         )
         server = uvicorn.Server(config)
