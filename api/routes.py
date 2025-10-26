@@ -47,6 +47,7 @@ class OpenAIResponse(BaseModel):
     created: int
     choices: List[OpenAIChoice]
     usage: Optional[OpenAIUsage] = None
+    metadata: Optional[Dict[str, Any]] = None
 
 @app.post("/v1/chat/completions")
 async def chat_completion(request: ChatRequest):
@@ -139,7 +140,7 @@ async def chat_completion(request: ChatRequest):
                     yield f"data: {json.dumps(chunk_data, ensure_ascii=False)}\n\n"
                     await asyncio.sleep(0.01)
 
-                # 发送结束消息
+                # 发送结束消息（包含metadata）
                 done_data = {
                     "id": response_id,
                     "object": "chat.completion.chunk",
@@ -150,7 +151,17 @@ async def chat_completion(request: ChatRequest):
                             "delta": {},
                             "finish_reason": "stop"
                         }
-                    ]
+                    ],
+                    "metadata": {
+                        "intent": final_state.get("intent", "general_chat"),
+                        "intent_confidence": final_state.get("intent_confidence", 0.0),
+                        "response_type": final_state.get("response_type", "text"),
+                        "processing_path": final_state.get("intent", "general_chat"),
+                        "timestamp": created_time,
+                        "has_image_data": bool(final_state.get("image_data")),
+                        "has_mcp_results": bool(final_state.get("mcp_results")),
+                        "code_match_score": final_state.get("code_match_score")
+                    }
                 }
                 yield f"data: {json.dumps(done_data, ensure_ascii=False)}\n\n"
                 yield "data: [DONE]\n\n"
@@ -253,6 +264,16 @@ async def chat_completion(request: ChatRequest):
                     "prompt_tokens": prompt_tokens,
                     "completion_tokens": completion_tokens,
                     "total_tokens": prompt_tokens + completion_tokens
+                },
+                "metadata": {
+                    "intent": final_state.get("intent", "general_chat"),
+                    "intent_confidence": final_state.get("intent_confidence", 0.0),
+                    "response_type": final_state.get("response_type", "text"),
+                    "processing_path": final_state.get("intent", "general_chat"),
+                    "timestamp": created_time,
+                    "has_image_data": bool(final_state.get("image_data")),
+                    "has_mcp_results": bool(final_state.get("mcp_results")),
+                    "code_match_score": final_state.get("code_match_score")
                 }
             }
 
