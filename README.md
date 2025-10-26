@@ -87,12 +87,13 @@ curl -X POST "http://localhost:8000/v1/chat/completions" \
 ### 流式聊天接口
 
 ```bash
-curl -X POST "http://localhost:8000/v1/chat/completions/stream" \
+curl -X POST "http://localhost:8000/v1/chat/completions" \
   -H "Content-Type: application/json" \
   -d '{
     "messages": [
       {"role": "user", "content": "请帮我写一个Python函数计算斐波那契数列"}
-    ]
+    ],
+    "stream" : true
   }'
 ```
 
